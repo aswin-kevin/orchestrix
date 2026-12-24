@@ -10,6 +10,10 @@ Approvals for paused subagents get finer: a host can now answer each action a su
 
 - `subagents.Decide` answers each pending action of a paused foreground subagent on its own (approve, edit, reject or respond), through the new decision type `agent.PerAction` (`tool.ResumePerAction`). A plain approve or reject of the `task` call still applies to all of them. The `Allowed` list of such a request now also holds `per_action`: a host that shows `Allowed` as choices should ask about each action instead. A run paused by v1.0.0 accepts only the plain decisions.
 
+### Modules
+
+- `orxotel/v0.6.0`, `orxpg/v0.6.0` and `orxdocker/v0.6.0` require core v1.1.0, as does `evals` (not tagged). Nothing else changed in them.
+
 ## v1.0.0 — 2026-11-26
 
 The first stable release. From here the core module's public API follows semantic versioning: no exported identifier is removed or changed incompatibly within v1, interfaces never gain methods, and enum value sets may grow (see "Stability and versioning" in the README). The API is the one v0.10.0 froze; the changes since then are below.
