@@ -2,7 +2,9 @@
 
 Notable changes to Orchestrix and its satellite modules (`orxotel`, `orxpg`, `orxdocker`, `evals`). The core module follows semantic versioning from v1.0.0: a v1 release never breaks its public API. Before v1.0.0 a minor release could, and a satellite on v0.x still may; every break is listed under "Breaking changes".
 
-## Unreleased
+## v1.1.0 — 2026-12-25
+
+Approvals for paused subagents get finer: a host can now answer each action a subagent waits for on its own.
 
 ### Added
 
