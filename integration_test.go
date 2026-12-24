@@ -225,6 +225,80 @@ func TestLiveSubagentDelegation(t *testing.T) {
 	}
 }
 
+// TestLiveSubagentPerActionApproval has a subagent ask for two writes, then
+// approves one and rejects the other from a second agent that shares only the
+// checkpoints and the workspace.
+func TestLiveSubagentPerActionApproval(t *testing.T) {
+	spec := liveModel(t)
+	ctx, cancel := context.WithTimeout(t.Context(), liveTimeout)
+	defer cancel()
+
+	ws := testutil.Memory(t)
+	checkpoints, err := checkpointfile.New(t.TempDir(), checkpointfile.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	openThread := func() *agent.Thread {
+		a, err := orchestrix.New(spec,
+			orchestrix.WithBackend(ws),
+			orchestrix.WithCheckpointer(checkpoints),
+			orchestrix.WithMaxTurns(10),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		th, err := a.Thread(ctx, "per-action")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return th
+	}
+
+	prompt := "Use the task tool once, with subagent_type general-purpose. Tell the subagent to call write_file " +
+		"twice in the same turn: /keep.txt containing `keep` and /drop.txt containing `drop`. Tell it not to " +
+		"retry a write the user rejects. Do not write files yourself. Then reply DONE."
+	final, _ := drain(t, openThread().Prompt(ctx, prompt))
+	decided := 0
+	for round := 0; final.Reason == agent.ReasonInterrupted && round < 5; round++ {
+		th := openThread()
+		pending, _ := th.Pending()
+		var decisions []agent.Decision
+		for _, req := range pending.Requests {
+			sub, ok := subagents.SuspendedFor(th.State(), req.ToolUseID)
+			if !ok {
+				t.Fatalf("%s %s is not a paused subagent", req.Tool, req.Input)
+			}
+			var each []agent.Decision
+			for _, action := range sub.Requests {
+				d := agent.Decision{ToolUseID: action.ToolUseID, Type: agent.Reject, Message: "do not write this file"}
+				if strings.Contains(string(action.Input), "/keep.txt") {
+					d = agent.Decision{ToolUseID: action.ToolUseID, Type: agent.Approve}
+				}
+				t.Logf("round %d: %s %s %s", round, d.Type, action.Tool, action.Input)
+				each = append(each, d)
+			}
+			d, err := subagents.Decide(th.State(), req.ToolUseID, each)
+			if err != nil {
+				t.Fatal(err)
+			}
+			decided += len(each)
+			decisions = append(decisions, d)
+		}
+		final, _ = drain(t, th.Resume(ctx, decisions))
+	}
+
+	requireCompleted(t, final)
+	if decided < 2 {
+		t.Errorf("decided on %d actions, want both writes", decided)
+	}
+	if got := readTrimmed(ctx, t, ws, "/keep.txt"); got != "keep" {
+		t.Errorf("/keep.txt = %q, want %q", got, "keep")
+	}
+	if _, err := ws.Read(ctx, "/drop.txt", 0, readLimit); err == nil {
+		t.Error("/drop.txt exists, want its rejected write not to run")
+	}
+}
+
 // Sizes for the summarization test: headroom is how many tokens the
 // conversation may use beyond the fixed system prompt and tool definitions,
 // so a compaction can always make progress.

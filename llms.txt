@@ -136,7 +136,7 @@ func main() {
 - [middleware/profiles](https://pkg.go.dev/github.com/aswin-kevin/orchestrix/middleware/profiles): per-model adjustments; `profiles.Config`, `profiles.Adjustment`
 - [middleware/rubric](https://pkg.go.dev/github.com/aswin-kevin/orchestrix/middleware/rubric): self-grading against criteria; `rubric.Config`, `rubric.ModelGrader`, `rubric.DecisionGrader`, `rubric.Grader`, `rubric.Grades`
 - [middleware/skills](https://pkg.go.dev/github.com/aswin-kevin/orchestrix/middleware/skills): `SKILL.md` skills; `skills.Config`, `skills.DirSource`, `skills.Load`, `skills.New`
-- [middleware/subagents](https://pkg.go.dev/github.com/aswin-kevin/orchestrix/middleware/subagents): the `task` tool, in the preset; `subagents.Subagent`, `subagents.Config`, `subagents.SuspendedFor`
+- [middleware/subagents](https://pkg.go.dev/github.com/aswin-kevin/orchestrix/middleware/subagents): the `task` tool, in the preset; `subagents.Subagent`, `subagents.Config`, `subagents.SuspendedFor`, `subagents.Decide`
 - [middleware/summarize](https://pkg.go.dev/github.com/aswin-kevin/orchestrix/middleware/summarize): automatic summarization, in the preset; `summarize.Config`, `summarize.Summarizer`, `summarize.Current`
 - [middleware/web](https://pkg.go.dev/github.com/aswin-kevin/orchestrix/middleware/web): `web_fetch` and `web_search`; `web.Config`, `web.NewDuckDuckGo`, `web.NewBrave`, `web.NewTavily`, `web.NewHTTPClient`, `web.Fetcher`
 - [permission](https://pkg.go.dev/github.com/aswin-kevin/orchestrix/permission): modes, rules and the gate's evaluation order; `permission.Mode`, `permission.Approver`, `permission.Allowed`, `permission.Denied`, `permission.ParseRule`

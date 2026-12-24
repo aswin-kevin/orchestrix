@@ -92,8 +92,8 @@ func TestParentAllowsOnlyWhatChildAllows(t *testing.T) {
 	if final.Reason != agent.ReasonInterrupted || !ok {
 		t.Fatalf("reason = %s, want interrupted", final.Reason)
 	}
-	if got := pending.Requests[0].Allowed; !slices.Equal(got, []agent.DecisionType{agent.Approve}) {
-		t.Fatalf("allowed = %v, want only approve", got)
+	if got := pending.Requests[0].Allowed; !slices.Equal(got, []agent.DecisionType{agent.Approve, agent.PerAction}) {
+		t.Fatalf("allowed = %v, want approve and per_action", got)
 	}
 }
 

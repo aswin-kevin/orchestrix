@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -14,6 +15,9 @@ import (
 	"github.com/aswin-kevin/orchestrix/state"
 	"github.com/aswin-kevin/orchestrix/tool"
 )
+
+// ErrNotSuspended: no subagent waits for a decision under the task call.
+var ErrNotSuspended = errors.New("subagents: no suspended subagent under this task call")
 
 // maxReasonInput bounds, in characters, the input of each child request
 // quoted in the reason of the interrupt the parent raises.
@@ -28,7 +32,7 @@ var suspendedKey = state.NewKey[map[string]Suspended]("subagents.suspended", sta
 // State until the parent's task call is resumed. The parent's interrupt
 // summarizes Requests in its Reason, with each input cut short; a host that
 // wants to see exactly what it is approving reads the full requests with
-// SuspendedFor.
+// SuspendedFor, and answers them one by one with Decide.
 type Suspended struct {
 	// Type is the subagent_type the run was started as.
 	Type string `json:"type"`
@@ -54,6 +58,37 @@ func SuspendedFor(s *state.State, toolUseID string) (Suspended, bool) {
 	return entry.clone(), true
 }
 
+// Decide returns the Decision that resumes the task call with toolUseID in s,
+// the parent's State, answering each pending action of the subagent suspended
+// under it on its own. decisions must answer every one of the subagent's
+// Requests (see SuspendedFor) with a type that request allows. Otherwise
+// Decide returns the error of agent.CheckDecisions, or ErrNotSuspended when no
+// subagent is suspended under the call. A run paused by v1.0.0 does not allow
+// PerAction, so its resume accepts only a plain approve or reject.
+//
+// A request may itself be the task call of a nested subagent: decide on that
+// one first, with the State decoded from Suspended.State, and pass the result
+// in decisions.
+func Decide(s *state.State, toolUseID string, decisions []agent.Decision) (agent.Decision, error) {
+	entries, _ := suspendedKey.Get(s)
+	entry, ok := entries[toolUseID]
+	if !ok {
+		return agent.Decision{}, fmt.Errorf("%w: %q", ErrNotSuspended, toolUseID)
+	}
+	child := state.New()
+	if err := json.Unmarshal(entry.State, child); err != nil {
+		return agent.Decision{}, fmt.Errorf("subagents: decode the state of %s: %w", entry.Type, err)
+	}
+	if err := agent.CheckDecisions(child, decisions); err != nil {
+		return agent.Decision{}, err
+	}
+	input, err := json.Marshal(decisions)
+	if err != nil {
+		return agent.Decision{}, fmt.Errorf("subagents: encode decisions: %w", err)
+	}
+	return agent.Decision{ToolUseID: toolUseID, Type: agent.PerAction, Input: input}, nil
+}
+
 // clone returns a deep copy of the entry.
 func (e Suspended) clone() Suspended {
 	e.State = bytes.Clone(e.State)
@@ -65,15 +100,15 @@ func (e Suspended) clone() Suspended {
 	return e
 }
 
-// suspendDecisions are the answers the parent's task call can relay: each
-// applies to every pending request of the child.
+// suspendDecisions are the plain answers the parent's task call can relay:
+// each applies to every pending request of the child.
 var suspendDecisions = []agent.DecisionType{agent.Approve, agent.Reject}
 
 // suspend keeps an interrupted child in the parent's State and pauses the
-// task call with one request summarizing the child's. It offers the
-// decisions every child request accepts; when there is none, the child
-// cannot be resumed through the parent, so its run is dropped and the task
-// call fails instead.
+// task call with one request summarizing the child's. It offers the plain
+// decisions every child request accepts, and PerAction to answer each request
+// on its own. When no plain decision fits, the child's run is dropped and the
+// task call fails instead.
 func suspend(c *tool.Call, run childRun, final *agent.Final) (tool.Result, error) {
 	pending, ok := agent.Pending(final.State)
 	if !ok {
@@ -100,7 +135,7 @@ func suspend(c *tool.Call, run childRun, final *agent.Final) (tool.Result, error
 	return tool.Result{}, &agent.Interrupt{
 		Requests: []agent.ActionRequest{{
 			Reason:  reason,
-			Allowed: allowed,
+			Allowed: append(allowed, agent.PerAction),
 		}},
 		// A Reject must reach resumeTask too: it is the child's to answer,
 		// and its Suspended entry must be cleared.
@@ -121,16 +156,19 @@ func (m *Middleware) resumeTask(ctx context.Context, c *tool.Call) (tool.Result,
 	if !ok {
 		return tool.Errorf("no suspended subagent to resume for this task call"), nil
 	}
-	// Checked before the entry is taken, so a refused decision keeps it.
-	decisions, err := childDecisions(*c.Resume, s.Requests)
-	if err != nil {
-		return tool.Errorf("cannot resume subagent %s: %v", s.Type, err), nil
-	}
-	takeSuspended(c.State, c.ToolUseID)
 	childState := state.New()
 	if err := json.Unmarshal(s.State, childState); err != nil {
 		return tool.Errorf("cannot resume subagent %s: decode its state: %v", s.Type, err), nil
 	}
+	// Checked before the entry is taken, so a refused decision keeps it.
+	decisions, err := childDecisions(*c.Resume, s.Requests)
+	if err == nil {
+		err = agent.CheckDecisions(childState, decisions)
+	}
+	if err != nil {
+		return tool.Errorf("cannot resume subagent %s: %v", s.Type, err), nil
+	}
+	takeSuspended(c.State, c.ToolUseID)
 	child, schema, err := m.subagent(info.Agent, s.Type)
 	if err != nil {
 		return tool.Errorf("cannot resume subagent %s: %v", s.Type, err), nil
@@ -197,11 +235,18 @@ func relayable(requests []agent.ActionRequest) []agent.DecisionType {
 	return out
 }
 
-// childDecisions applies the parent's decision to every pending request of
-// the child: approve all, or reject all with the parent's message. It fails
-// when a request does not accept the decision.
+// childDecisions turns the parent's decision into the child's: the ones a
+// PerAction carries, else approve all, or reject all with the parent's
+// message. It fails when a request does not accept a plain decision.
 func childDecisions(resume tool.ResumeValue, requests []agent.ActionRequest) ([]agent.Decision, error) {
 	typ := resume.Type
+	if typ == agent.PerAction {
+		var decisions []agent.Decision
+		if err := json.Unmarshal(resume.Input, &decisions); err != nil {
+			return nil, fmt.Errorf("decode the per-action decisions: %w", err)
+		}
+		return decisions, nil
+	}
 	if !slices.Contains(suspendDecisions, typ) {
 		return nil, fmt.Errorf("unsupported decision %q", resume.Type)
 	}

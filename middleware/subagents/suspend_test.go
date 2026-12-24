@@ -65,7 +65,7 @@ func (f *threadBackends) threads() []string {
 }
 
 // interruptFixture is a parent, running with no Approver, whose writer
-// subagent asks to call write_file.
+// subagent asks to make calls, or a single write_file by default.
 type interruptFixture struct {
 	parent, child *llmtest.Scripted
 	agent         *agent.Agent
@@ -73,11 +73,14 @@ type interruptFixture struct {
 	writes        *atomic.Int32
 }
 
-func newInterruptFixture(t *testing.T, approver permission.Approver) *interruptFixture {
+func newInterruptFixture(t *testing.T, approver permission.Approver, calls ...llmtest.Call) *interruptFixture {
 	t.Helper()
+	if len(calls) == 0 {
+		calls = []llmtest.Call{{ID: "w1", Name: "write_file", Input: obj{"text": "hello"}}}
+	}
 	f := &interruptFixture{
 		child: llmtest.New(
-			llmtest.Turn{ToolCalls: []llmtest.Call{{ID: "w1", Name: "write_file", Input: obj{"text": "hello"}}}},
+			llmtest.Turn{ToolCalls: calls},
 			llmtest.Turn{Text: "child finished"},
 		),
 		parent: llmtest.New(
@@ -127,12 +130,11 @@ func (f *interruptFixture) interrupt(t *testing.T) *state.State {
 	}
 	req := pending.Requests[0]
 	if req.ToolUseID != "t1" || req.Tool != ToolTask ||
-		!strings.HasPrefix(req.Reason, "Subagent writer needs approval: write_file(") ||
-		!strings.Contains(req.Reason, `{"text":"hello"}`) {
+		!strings.HasPrefix(req.Reason, `Subagent writer needs approval: write_file({"text":"`) {
 		t.Fatalf("pending request = %+v, want the task call naming write_file", req)
 	}
-	if !slices.Equal(req.Allowed, []agent.DecisionType{agent.Approve, agent.Reject}) {
-		t.Fatalf("allowed = %v, want approve and reject", req.Allowed)
+	if !slices.Equal(req.Allowed, []agent.DecisionType{agent.Approve, agent.Reject, agent.PerAction}) {
+		t.Fatalf("allowed = %v, want approve, reject and per_action", req.Allowed)
 	}
 	if f.writes.Load() != 0 {
 		t.Fatal("write_file ran before approval")

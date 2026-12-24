@@ -2,6 +2,12 @@
 
 Notable changes to Orchestrix and its satellite modules (`orxotel`, `orxpg`, `orxdocker`, `evals`). The core module follows semantic versioning from v1.0.0: a v1 release never breaks its public API. Before v1.0.0 a minor release could, and a satellite on v0.x still may; every break is listed under "Breaking changes".
 
+## Unreleased
+
+### Added
+
+- `subagents.Decide` answers each pending action of a paused foreground subagent on its own (approve, edit, reject or respond), through the new decision type `agent.PerAction` (`tool.ResumePerAction`). A plain approve or reject of the `task` call still applies to all of them. The `Allowed` list of such a request now also holds `per_action`: a host that shows `Allowed` as choices should ask about each action instead. A run paused by v1.0.0 accepts only the plain decisions.
+
 ## v1.0.0 — 2026-11-26
 
 The first stable release. From here the core module's public API follows semantic versioning: no exported identifier is removed or changed incompatibly within v1, interfaces never gain methods, and enum value sets may grow (see "Stability and versioning" in the README). The API is the one v0.10.0 froze; the changes since then are below.

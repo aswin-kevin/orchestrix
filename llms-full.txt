@@ -468,7 +468,7 @@ func runApproving(ctx context.Context, a *agent.Agent, id, prompt string,
 }
 ```
 
-Decision types: `agent.Approve`, `agent.Edit` (with a replacement `Input`), `agent.Reject` (with a `Message` for the model) and `agent.Respond` (an answer instead of running the call); offer only the ones in `ActionRequest.Allowed`. For a run you drive with `Agent.Run`, `Agent.Resume(ctx, id, final.State, decisions)` does the same without a checkpointer; with one, use `Agent.ResumeWith(ctx, agent.Input{ThreadID: id, State: final.State, Version: final.Version}, decisions)`, because `Resume` carries no version and refuses a saved thread with `invalid_resume` (`agent.ErrResumeWithoutVersion`). `Final.State` is JSON-serializable and holds the conversation, not the workspace: to resume in another process with files intact, use a checkpointer and `Agent.Thread`, then `Thread.Resume`.
+Decision types: `agent.Approve`, `agent.Edit` (with a replacement `Input`), `agent.Reject` (with a `Message` for the model) and `agent.Respond` (an answer instead of running the call), plus `agent.PerAction` for a paused subagent (built by `subagents.Decide`); offer only the ones in `ActionRequest.Allowed`. For a run you drive with `Agent.Run`, `Agent.Resume(ctx, id, final.State, decisions)` does the same without a checkpointer; with one, use `Agent.ResumeWith(ctx, agent.Input{ThreadID: id, State: final.State, Version: final.Version}, decisions)`, because `Resume` carries no version and refuses a saved thread with `invalid_resume` (`agent.ErrResumeWithoutVersion`). `Final.State` is JSON-serializable and holds the conversation, not the workspace: to resume in another process with files intact, use a checkpointer and `Agent.Thread`, then `Thread.Resume`.
 
 To pause before chosen tools whatever the mode, use `WithInterruptOn` (tool name patterns, as `tool.MatchName` matches them) or `WithInterruptConfig`:
 
@@ -719,7 +719,7 @@ func newWithReviewer() (*agent.Agent, error) {
 }
 ```
 
-A field left zero in `subagents.Subagent` is inherited from the parent (`Tools`, `Middleware`, `Provider`, `Model`, `Rules`, `Skills`, ...). A subagent runs in the stricter of the parent's mode and its own (`permission.Stricter`). Without an approver, a subagent that needs a decision pauses the parent's `task` call with one request; `subagents.SuspendedFor(final.State, toolUseID)` shows its full requests. Subagent usage is not added to the parent's `Final.Usage`.
+A field left zero in `subagents.Subagent` is inherited from the parent (`Tools`, `Middleware`, `Provider`, `Model`, `Rules`, `Skills`, ...). A subagent runs in the stricter of the parent's mode and its own (`permission.Stricter`). Without an approver, a subagent that needs a decision pauses the parent's `task` call with one request; `subagents.SuspendedFor(final.State, toolUseID)` shows its full requests. A plain approve or reject applies to all of them; `subagents.Decide(final.State, toolUseID, decisions)` returns the `agent.PerAction` decision that answers each one on its own. Subagent usage is not added to the parent's `Final.Usage`.
 
 ### Background subagents
 

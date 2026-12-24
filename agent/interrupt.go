@@ -50,6 +50,13 @@ const (
 	Reject DecisionType = tool.ResumeReject
 	// Respond answers on the tool's behalf with Decision.Message.
 	Respond DecisionType = tool.ResumeRespond
+	// PerAction answers a call that stands for several pending actions, such
+	// as a subagent's task call, with one Decision for each of them.
+	// Build it with subagents.Decide, which checks the decisions first: a
+	// resume with an invalid Decision.Input fails the call and ends the
+	// subagent. A host that shows Allowed as choices should ask about each
+	// action instead of showing this one.
+	PerAction DecisionType = tool.ResumePerAction
 )
 
 // ActionRequest is one action a paused run needs a decision for.
@@ -104,7 +111,8 @@ type Decision struct {
 	ToolUseID string `json:"tool_use_id"`
 	// Type is the kind of decision; it must be one the request allows.
 	Type DecisionType `json:"type"`
-	// Input is the replacement input for Edit.
+	// Input is the replacement input for Edit or the decisions for
+	// PerAction.
 	Input json.RawMessage `json:"input,omitempty"`
 	// Message is the rejection reason for Reject or the answer for Respond.
 	Message string `json:"message,omitempty"`
@@ -131,12 +139,14 @@ type Decision struct {
 //   - Respond answers a permission ask with Decision.Message as a successful
 //     result, and re-invokes a tool that raised the interrupt with the
 //     message in tool.Call.Resume.
+//   - PerAction re-invokes the tool that raised the interrupt with
+//     Decision.Input in tool.Call.Resume.
 //
-// Every decided call that runs (approve, edit, respond to a tool, or reject
-// a tool whose interrupt set ReinvokeOnReject) is checked against the
-// permission rules again, on the input it runs with: the decision stands in
-// for an approval, but a deny rule still refuses the call with a "Permission
-// denied" error result.
+// Every decided call that runs (approve, edit, respond to a tool, per-action,
+// or reject a tool whose interrupt set ReinvokeOnReject) is checked against
+// the permission rules again, on the input it runs with: the decision stands
+// in for an approval, but a deny rule still refuses the call with a
+// "Permission denied" error result.
 //
 // Calls that never started run after that, normally, and may interrupt
 // again; so may a re-invoked tool. Once every call has a result, the results

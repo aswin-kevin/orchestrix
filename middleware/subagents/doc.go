@@ -18,16 +18,14 @@
 // Interrupts: with a parent Approver, subagents inherit it and ask it
 // synchronously. Without one, a subagent that needs a decision ends
 // interrupted; the parent keeps it (Suspended) and pauses the task call with
-// one request that lists the subagent's pending actions and accepts approve
-// and/or reject, whichever every one of those actions accepts. That
-// request's Reason quotes each action's input cut short; SuspendedFor gives
-// the host the subagent's full requests. Resuming the
-// parent with that decision applies it to every pending action of the
-// subagent and continues the subagent, which may pause again. Per-action
-// decisions (edit, respond) on a subagent's requests are not available
-// through the parent: a subagent whose actions accept neither approve nor
-// reject is stopped, its state discarded, and the task call fails. A
-// suspended subagent is dropped once its task call no longer awaits a
+// one request that lists the subagent's pending actions. That request's
+// Reason quotes each action's input cut short; SuspendedFor gives the host
+// the subagent's full requests. Decide answers each of them on its own, with
+// any decision it allows. A plain approve or reject, offered when every
+// action accepts it, applies to all of them. Either way the subagent then
+// continues, and may pause again. A subagent whose actions share neither
+// approve nor reject is stopped, its state discarded, and the task call
+// fails. A suspended subagent is dropped once its task call no longer awaits a
 // decision, for instance when a new Run abandons the parent's interrupt. The
 // subagent's own KindInterrupt events are not forwarded.
 //

@@ -174,14 +174,19 @@ const (
 	ResumeReject ResumeType = "reject"
 	// ResumeRespond: ResumeValue.Message is the human's answer.
 	ResumeRespond ResumeType = "respond"
+	// ResumePerAction: the call stands for several actions, each decided on
+	// its own; ResumeValue.Input holds the decisions as a JSON array. Only a
+	// tool whose interrupt allowed it sees this type.
+	ResumePerAction ResumeType = "per_action"
 )
 
 // ResumeValue is the answer to an interrupt a tool raised earlier.
 type ResumeValue struct {
-	// Type is one of ResumeApprove, ResumeEdit, ResumeReject or
-	// ResumeRespond.
+	// Type is one of ResumeApprove, ResumeEdit, ResumeReject, ResumeRespond
+	// or ResumePerAction.
 	Type ResumeType
-	// Input is the replacement input, set for ResumeEdit.
+	// Input is the replacement input for ResumeEdit or the decisions for
+	// ResumePerAction.
 	Input json.RawMessage
 	// Message is the rejection reason for ResumeReject or the answer for
 	// ResumeRespond.

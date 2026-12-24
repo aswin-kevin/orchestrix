@@ -744,7 +744,41 @@ _, _ = a, err
 
 `WithSubagentConfig` controls the rest: `DisableFork`, `DisableGeneralPurpose`, `MaxDepth` (default 2) and the prompts. A spec may also set its own `Tools`, `Middleware`, `Provider`, `Model`, `Rules` and an `OutputSchema` that its final answer must satisfy.
 
-Approvals: with a `WithApprover`, subagents inherit it and ask it directly. Without one, a subagent that needs a decision pauses the parent's `task` call with one request listing the subagent's pending actions; approving or rejecting it applies to all of them, and the subagent then continues. That request's reason shortens each action's input; `subagents.SuspendedFor(final.State, toolUseID)` returns the subagent's full requests, so you can see exactly what you approve. Per-action `edit` and `respond` decisions are not available for a subagent's requests. The `task` tool is read-only (each tool a subagent calls is checked on its own), so it is allowed in `plan` and `dontAsk` modes; a deny rule on `task` still refuses it. A subagent starts in the stricter of the parent's current permission mode (including one its run set with `agent.SetPermissionMode`) and its own `PermissionMode`, ranked plan, dontAsk, auto, default, acceptEdits, bypassPermissions (`permission.Stricter`): a planning parent's subagents plan too, and a `dontAsk` parent cannot delegate to a `bypassPermissions` subagent. A subagent's token usage is reported in forwarded usage events and is not added to the parent's `Final.Usage`.
+Approvals: with a `WithApprover`, subagents inherit it and ask it directly. Without one, a subagent that needs a decision pauses the parent's `task` call with one request listing the subagent's pending actions. Approving or rejecting that request applies to all of them; to decide on each action, use `subagents.Decide` (below). The subagent then continues. The `task` tool is read-only (each tool a subagent calls is checked on its own), so it is allowed in `plan` and `dontAsk` modes; a deny rule on `task` still refuses it. A subagent starts in the stricter of the parent's current permission mode (including one its run set with `agent.SetPermissionMode`) and its own `PermissionMode`, ranked plan, dontAsk, auto, default, acceptEdits, bypassPermissions (`permission.Stricter`): a planning parent's subagents plan too, and a `dontAsk` parent cannot delegate to a `bypassPermissions` subagent. A subagent's token usage is reported in forwarded usage events and is not added to the parent's `Final.Usage`.
+
+The paused request's reason shortens each action's input. `subagents.SuspendedFor` returns the subagent's full requests, and `subagents.Decide` answers each one with any decision it allows, `edit` and `respond` included (imports omitted):
+
+```go
+// decideEach asks about every pending action of the run saved in s, looking
+// inside paused subagents, nested ones too, instead of approving all they
+// want at once.
+func decideEach(s *state.State, requests []agent.ActionRequest, ask func(agent.ActionRequest) agent.Decision) ([]agent.Decision, error) {
+	var decisions []agent.Decision
+	for _, req := range requests {
+		sub, ok := subagents.SuspendedFor(s, req.ToolUseID)
+		if !ok {
+			decisions = append(decisions, ask(req))
+			continue
+		}
+		child := state.New()
+		if err := json.Unmarshal(sub.State, child); err != nil {
+			return nil, err
+		}
+		each, err := decideEach(child, sub.Requests, ask)
+		if err != nil {
+			return nil, err
+		}
+		d, err := subagents.Decide(s, req.ToolUseID, each)
+		if err != nil {
+			return nil, err
+		}
+		decisions = append(decisions, d)
+	}
+	return decisions, nil
+}
+```
+
+Call it with `Final.State` (or `Thread.State()`) and the interrupt's `Requests`, and pass the result to `Resume`. `Decide` fails, before anything runs, when an action has no decision or one it does not allow. A run paused by v1.0.0 accepts only a plain approve or reject. A subagent whose actions share neither approve nor reject is stopped, and its `task` call fails.
 
 ### Background subagents
 
