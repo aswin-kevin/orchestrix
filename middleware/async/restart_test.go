@@ -466,12 +466,16 @@ func TestBindKeepsFirstAgent(t *testing.T) {
 
 func TestResolveAfterRestartRecordedRunning(t *testing.T) {
 	cp, be := cpmemory.New(), testutil.Memory(t)
-	w := newWriter()
-	p1 := newProc(t, Config{Subagents: []subagents.Subagent{w.spec()}}, cp, be, nil,
+	// The gate holds the task until the parent's run ends, so the parent
+	// saves it as running and only then it starts waiting.
+	g := newGate(call("w1", "write_file", obj{}))
+	spec := newWriter().spec()
+	spec.Provider = g
+	p1 := newProc(t, Config{Subagents: []subagents.Subagent{spec}}, cp, be, nil,
 		start("s1", "researcher", "write"), llmtest.Turn{Text: "started"})
 	p1.run(t, "go", nil)
+	g.release()
 	waitEnded(t, p1.m, "async_1")
-	// The parent's run ended before the task started waiting.
 	if r := record(t, p1.st, "async_1"); r.Status != StatusRunning {
 		t.Fatalf("saved record = %+v, want running", r)
 	}
